@@ -14,7 +14,8 @@ public class TodoistGroceryList(IHttpNamedClient httpClient, IOptions<TodoistOpt
 
     public async Task LoadAsync(IEnumerable<ShoppingListItem> shoppingList)
     {
-        var groceryItems = (await GetGroceryListAsync()).Select(groceryItem => groceryItem.Name.Trim()).ToHashSet();
+        // Include all open tasks when loading so we do not create duplicates of future-dated items.
+        var groceryItems = (await GetAllGroceryTasksAsync()).Select(groceryItem => groceryItem.Name.Trim()).ToHashSet();
 
         foreach (var shoppingListItem in shoppingList)
         {
@@ -40,39 +41,24 @@ public class TodoistGroceryList(IHttpNamedClient httpClient, IOptions<TodoistOpt
         }
     }
 
-    public async Task<IReadOnlyCollection<GroceryItem>> GetGroceryListAsync()
+    public async Task<IReadOnlyCollection<GroceryItem>> GetGroceryListAsync(int daysAhead)
     {
+        var maxDueDate = DateOnly.FromDateTime(DateTime.Today.AddDays(daysAhead));
         var result = new List<GroceryItem>();
-        var tasks = await httpClient.GetAsync<TodoistTasksResponse>(
-            HttpClientName.Todoist,
-            $"/api/v1/tasks?project_id={_todoistOptions.ProjectId}");
 
-        if (tasks == null)
-        {
-            throw new InvalidOperationException("No tasks returned");
-        }
-
-        foreach (var task in tasks.Results)
+        foreach (var task in await GetOpenTasksAsync())
         {
             if (task.Labels.Any())
             {
                 continue;
             }
 
-            var productName = task.Content;
-            var productWithQuantity = Regex.Match(productName, @"^([0-9]+)x (.*?)$");
-            if (productWithQuantity.Success)
+            if (task.Due != null && task.Due.Date > maxDueDate)
             {
-                result.Add(
-                    new GroceryItem(
-                        productWithQuantity.Groups[2].Value,
-                        int.Parse(productWithQuantity.Groups[1].Value),
-                        task.Id));
+                continue;
             }
-            else
-            {
-                result.Add(new GroceryItem(productName, 1, task.Id));
-            }
+
+            result.Add(ToGroceryItem(task));
         }
 
         return result;
@@ -84,5 +70,51 @@ public class TodoistGroceryList(IHttpNamedClient httpClient, IOptions<TodoistOpt
         {
             await httpClient.PostAsync(HttpClientName.Todoist, $"/api/v1/tasks/{groceryItem.TaskId}/close");
         }
+    }
+
+    private static GroceryItem ToGroceryItem(TodoistReadTask task)
+    {
+        var productName = task.Content;
+        var productWithQuantity = Regex.Match(productName, @"^([0-9]+)x (.*?)$");
+        if (productWithQuantity.Success)
+        {
+            return new GroceryItem(
+                productWithQuantity.Groups[2].Value,
+                int.Parse(productWithQuantity.Groups[1].Value),
+                task.Id);
+        }
+
+        return new GroceryItem(productName, 1, task.Id);
+    }
+
+    private async Task<IReadOnlyCollection<GroceryItem>> GetAllGroceryTasksAsync()
+    {
+        var result = new List<GroceryItem>();
+
+        foreach (var task in await GetOpenTasksAsync())
+        {
+            if (task.Labels.Any())
+            {
+                continue;
+            }
+
+            result.Add(ToGroceryItem(task));
+        }
+
+        return result;
+    }
+
+    private async Task<IReadOnlyCollection<TodoistReadTask>> GetOpenTasksAsync()
+    {
+        var tasks = await httpClient.GetAsync<TodoistTasksResponse>(
+            HttpClientName.Todoist,
+            $"/api/v1/tasks?project_id={_todoistOptions.ProjectId}");
+
+        if (tasks == null)
+        {
+            throw new InvalidOperationException("No tasks returned");
+        }
+
+        return tasks.Results;
     }
 }

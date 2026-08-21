@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 
 namespace GroceryShopping.Infrastructure.Groceries;
 
@@ -12,4 +12,7 @@ public class TodoistReadTask
 
     [JsonPropertyName("labels")]
     public string[] Labels { get; set; } = null!;
+
+    [JsonPropertyName("due")]
+    public TodoistDue? Due { get; set; }
 }

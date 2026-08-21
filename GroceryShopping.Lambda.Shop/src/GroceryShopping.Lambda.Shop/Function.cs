@@ -18,12 +18,12 @@ public class Function : BaseFunction
         _storeService = ServiceProvider.GetRequiredService<IStoreService>();
     }
 
-    public async Task<ShopResult> Handler()
+    public async Task<ShopResult> Handler(ShopInput input)
     {
         return await ExecuteWithExceptionsHandling(
             async () =>
             {
-                var result = await _storeService.ShopAsync();
+                var result = await _storeService.ShopAsync(input.DaysAhead);
                 return new ShopResult(result.BoughtProductsCount, result.NotFoundProductsCount);
             });
     }

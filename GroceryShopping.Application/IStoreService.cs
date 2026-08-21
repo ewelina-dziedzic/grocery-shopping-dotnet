@@ -6,5 +6,5 @@ public interface IStoreService
 
     Task<DeliveryWindow?> ScheduleAsync(string[] preferredStartTimes);
 
-    Task<ShoppingSummary> ShopAsync();
+    Task<ShoppingSummary> ShopAsync(int daysAhead);
 }

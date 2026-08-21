@@ -8,7 +8,10 @@ public class FunctionTests
     {
         var function = new Function();
 
-        await function.Handler();
+        await function.Handler(new ShopInput
+        {
+            DaysAhead = 4,
+        });
 
         Assert.Pass();
     }

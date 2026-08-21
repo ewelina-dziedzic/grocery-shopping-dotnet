@@ -20,9 +20,9 @@ public class StoreService(IStore store, IRepository<FeedProduct> productsReposit
         return deliveryWindow == null ? null : new DeliveryWindow(deliveryWindow.StartTime, deliveryWindow.EndTime);
     }
 
-    public async Task<ShoppingSummary> ShopAsync()
+    public async Task<ShoppingSummary> ShopAsync(int daysAhead)
     {
-        var groceryList = await list.GetGroceryListAsync();
+        var groceryList = await list.GetGroceryListAsync(daysAhead);
         var boughtGroceryItems = await store.ShopAsync(groceryList);
         await list.CompleteAsync(boughtGroceryItems);
         await notifier.SendAsync($"\u2705 {boughtGroceryItems.Count} items successfully added to your cart");
