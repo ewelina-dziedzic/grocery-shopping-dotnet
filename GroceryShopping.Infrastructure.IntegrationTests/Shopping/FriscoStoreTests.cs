@@ -54,4 +54,15 @@ public class FriscoStoreTests
 
         Assert.That(boughtGroceryItems, Is.Not.Empty);
     }
+
+    [Test]
+    public void ShopAsync_WhenPercentageInProductName_ShouldNotThrowException()
+    {
+        var groceryItems = new[]
+        {
+            new GroceryItem("Śmietana 30%", 1, "1"),
+        };
+
+        Assert.DoesNotThrowAsync(async () => await _store.ShopAsync(groceryItems));
+    }
 }

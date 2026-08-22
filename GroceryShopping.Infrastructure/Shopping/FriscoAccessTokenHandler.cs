@@ -23,7 +23,9 @@ public class FriscoAccessTokenHandler(IHttpNamedClient httpClient, IOptions<Fris
     {
         var token = await GetAccessTokenAsync();
         request.Headers.Authorization = new AuthenticationHeaderValue(token.TokenType, token.AccessToken);
-        request.RequestUri = new Uri(request.RequestUri!.ToString().Replace(UserIdPlaceholder, token.UserId));
+
+        // Use AbsoluteUri so percent-encoding (e.g. % in product names) is preserved.
+        request.RequestUri = new Uri(request.RequestUri!.AbsoluteUri.Replace(UserIdPlaceholder, token.UserId));
         return await base.SendAsync(request, cancellationToken);
     }
 

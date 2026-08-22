@@ -122,7 +122,7 @@ public class FriscoStore(
             await tracing.StartTraceAsync(groceryItem.Name);
 
             var productsSearchRequestUri =
-                $"/app/commerce/api/v1/users/{FriscoAccessTokenHandler.UserIdPlaceholder}/offer/products/query?purpose=Listing&pageIndex=1&search={groceryItem.Name}&includeFacets=true&deliveryMethod=Van&pageSize=20&language=pl&disableAutocorrect=false";
+                $"/app/commerce/api/v1/users/{FriscoAccessTokenHandler.UserIdPlaceholder}/offer/products/query?purpose=Listing&pageIndex=1&search={Uri.EscapeDataString(groceryItem.Name)}&includeFacets=true&deliveryMethod=Van&pageSize=20&language=pl&disableAutocorrect=false";
             await tracing.StartApiRequest("products-search", productsSearchRequestUri);
             var foundProducts = await httpClient.GetAsync<FriscoProductsSearchResponse>(
                 HttpClientName.FriscoUser,
