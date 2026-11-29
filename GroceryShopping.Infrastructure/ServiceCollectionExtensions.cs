@@ -1,4 +1,4 @@
-﻿using System.Net.Http.Headers;
+using System.Net.Http.Headers;
 using System.Text;
 
 using GroceryShopping.Core;
@@ -82,6 +82,9 @@ public static class ServiceCollectionExtensions
                 var credentials = $"{publicKey}:{secretKey}";
                 var base64Credentials = Convert.ToBase64String(Encoding.ASCII.GetBytes(credentials));
                 client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", base64Credentials);
+
+                // Required for real-time Langfuse v4 / observations-first ingestion.
+                client.DefaultRequestHeaders.Add("x-langfuse-ingestion-version", "4");
             });
 
         services.AddHttpClient(

@@ -7,6 +7,8 @@ public interface IAddToCartTracing
 {
     Task StartTraceAsync(string productName);
 
+    Task EndTraceAsync(object? output = null);
+
     Task StartProductSelectionAsync(string productName, IReadOnlyCollection<Product> options);
 
     Task AddChatCompletionAsync(string chatCompletionName, object prompt, object completion, string model, string promptName, int promptVersion);

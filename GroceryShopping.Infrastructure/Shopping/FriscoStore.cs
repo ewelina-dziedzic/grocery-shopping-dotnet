@@ -1,4 +1,4 @@
-﻿using GroceryShopping.Core;
+using GroceryShopping.Core;
 using GroceryShopping.Core.Model;
 using GroceryShopping.Infrastructure.Network;
 using GroceryShopping.Infrastructure.Observability;
@@ -121,83 +121,93 @@ public class FriscoStore(
         {
             await tracing.StartTraceAsync(groceryItem.Name);
 
-            var productsSearchRequestUri =
-                $"/app/commerce/api/v1/users/{FriscoAccessTokenHandler.UserIdPlaceholder}/offer/products/query?purpose=Listing&pageIndex=1&search={Uri.EscapeDataString(groceryItem.Name)}&includeFacets=true&deliveryMethod=Van&pageSize=20&language=pl&disableAutocorrect=false";
-            await tracing.StartApiRequest("products-search", productsSearchRequestUri);
-            var foundProducts = await httpClient.GetAsync<FriscoProductsSearchResponse>(
-                HttpClientName.FriscoUser,
-                productsSearchRequestUri);
-            await tracing.EndApiRequestAsync(foundProducts);
-
-            if (foundProducts == null)
+            try
             {
-                throw new InvalidOperationException("Found products collection must not be null");
-            }
+                var productsSearchRequestUri =
+                    $"/app/commerce/api/v1/users/{FriscoAccessTokenHandler.UserIdPlaceholder}/offer/products/query?purpose=Listing&pageIndex=1&search={Uri.EscapeDataString(groceryItem.Name)}&includeFacets=true&deliveryMethod=Van&pageSize=20&language=pl&disableAutocorrect=false";
+                await tracing.StartApiRequest("products-search", productsSearchRequestUri);
+                var foundProducts = await httpClient.GetAsync<FriscoProductsSearchResponse>(
+                    HttpClientName.FriscoUser,
+                    productsSearchRequestUri);
+                await tracing.EndApiRequestAsync(foundProducts);
 
-            var availableProducts = new List<Product>();
-
-            foreach (var product in foundProducts.Products)
-            {
-                var friscoProduct = product.Product;
-
-                if (!friscoProduct.IsAvailable)
+                if (foundProducts == null)
                 {
+                    throw new InvalidOperationException("Found products collection must not be null");
+                }
+
+                var availableProducts = new List<Product>();
+
+                foreach (var product in foundProducts.Products)
+                {
+                    var friscoProduct = product.Product;
+
+                    if (!friscoProduct.IsAvailable)
+                    {
+                        continue;
+                    }
+
+                    var feedProduct = await productRepository.GetBySourceIdAsync(friscoProduct.Id);
+                    if (feedProduct is { Packaging: null })
+                    {
+                        feedProduct.Packaging = await packagingParser.ParseAsync(feedProduct);
+                        await productRepository.UpdateAsync(feedProduct);
+                    }
+
+                    var productModel = new Product(
+                        friscoProduct.Id,
+                        friscoProduct.Ean,
+                        friscoProduct.Name.Pl,
+                        friscoProduct.Producer,
+                        friscoProduct.CountryOfOrigin,
+                        friscoProduct.PackSize,
+                        friscoProduct.UnitOfMeasure,
+                        friscoProduct.Grammage,
+                        friscoProduct.Price.Price,
+                        friscoProduct.Price.PriceAfterPromotion,
+                        friscoProduct.Tags.Where(tag => !TagsToIgnore.Contains(tag)).ToArray(),
+                        friscoProduct.Categories.Select(category => category.Name.Pl).ToArray(),
+                        feedProduct?.Description ?? string.Empty,
+                        feedProduct?.ImageUrl ?? string.Empty,
+                        feedProduct?.Packaging ?? string.Empty);
+
+                    availableProducts.Add(productModel);
+                }
+
+                var choice = await productSelector.ChooseAsync(groceryItem.Name, availableProducts);
+                await logger.LogChoice(groceryShoppingId, groceryItem, choice);
+
+                if (!choice.IsProductChosen)
+                {
+                    await tracing.EndTraceAsync(choice);
                     continue;
                 }
 
-                var feedProduct = await productRepository.GetBySourceIdAsync(friscoProduct.Id);
-                if (feedProduct is { Packaging: null })
+                if (choice.Product == null)
                 {
-                    feedProduct.Packaging = await packagingParser.ParseAsync(feedProduct);
-                    await productRepository.UpdateAsync(feedProduct);
+                    throw new InvalidOperationException("Product must not be null when a product is chosen.");
                 }
 
-                var productModel = new Product(
-                    friscoProduct.Id,
-                    friscoProduct.Ean,
-                    friscoProduct.Name.Pl,
-                    friscoProduct.Producer,
-                    friscoProduct.CountryOfOrigin,
-                    friscoProduct.PackSize,
-                    friscoProduct.UnitOfMeasure,
-                    friscoProduct.Grammage,
-                    friscoProduct.Price.Price,
-                    friscoProduct.Price.PriceAfterPromotion,
-                    friscoProduct.Tags.Where(tag => !TagsToIgnore.Contains(tag)).ToArray(),
-                    friscoProduct.Categories.Select(category => category.Name.Pl).ToArray(),
-                    feedProduct?.Description ?? string.Empty,
-                    feedProduct?.ImageUrl ?? string.Empty,
-                    feedProduct?.Packaging ?? string.Empty);
-
-                availableProducts.Add(productModel);
+                const string addToCartRequestUri =
+                    $"/app/commerce/api/v1/users/{FriscoAccessTokenHandler.UserIdPlaceholder}/cart";
+                var requestBody = new FriscoShoppingCartUpdateRequest
+                {
+                    Products =
+                    [
+                        new FriscoShoppingCartProduct { ProductId = choice.Product.Id, Quantity = groceryItem.Quantity, },
+                    ],
+                };
+                await tracing.StartApiRequest("add-to-cart", addToCartRequestUri, requestBody);
+                await httpClient.PutAsync(HttpClientName.FriscoUser, addToCartRequestUri, requestBody);
+                await tracing.EndApiRequestAsync();
+                boughtGroceryItems.Add(groceryItem);
+                await tracing.EndTraceAsync(choice);
             }
-
-            var choice = await productSelector.ChooseAsync(groceryItem.Name, availableProducts);
-            await logger.LogChoice(groceryShoppingId, groceryItem, choice);
-
-            if (!choice.IsProductChosen)
+            catch
             {
-                continue;
+                await tracing.EndTraceAsync(new { error = true, groceryItem = groceryItem.Name });
+                throw;
             }
-
-            if (choice.Product == null)
-            {
-                throw new InvalidOperationException("Product must not be null when a product is chosen.");
-            }
-
-            const string addToCartRequestUri =
-                $"/app/commerce/api/v1/users/{FriscoAccessTokenHandler.UserIdPlaceholder}/cart";
-            var requestBody = new FriscoShoppingCartUpdateRequest
-            {
-                Products =
-                [
-                    new FriscoShoppingCartProduct { ProductId = choice.Product.Id, Quantity = groceryItem.Quantity, },
-                ],
-            };
-            await tracing.StartApiRequest("add-to-cart", addToCartRequestUri, requestBody);
-            await httpClient.PutAsync(HttpClientName.FriscoUser, addToCartRequestUri, requestBody);
-            await tracing.EndApiRequestAsync();
-            boughtGroceryItems.Add(groceryItem);
         }
 
         await logger.LogShoppingEnd(groceryShoppingId);
