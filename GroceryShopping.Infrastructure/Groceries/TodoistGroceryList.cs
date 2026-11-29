@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 
 using GroceryShopping.Core;
 using GroceryShopping.Core.Model;
@@ -106,15 +106,32 @@ public class TodoistGroceryList(IHttpNamedClient httpClient, IOptions<TodoistOpt
 
     private async Task<IReadOnlyCollection<TodoistReadTask>> GetOpenTasksAsync()
     {
-        var tasks = await httpClient.GetAsync<TodoistTasksResponse>(
-            HttpClientName.Todoist,
-            $"/api/v1/tasks?project_id={_todoistOptions.ProjectId}");
+        // Todoist API v1 is cursor-paginated (default page size 50, max 200).
+        // Without following next_cursor, grocery items beyond the first page are skipped.
+        var allTasks = new List<TodoistReadTask>();
+        string? cursor = null;
 
-        if (tasks == null)
+        do
         {
-            throw new InvalidOperationException("No tasks returned");
-        }
+            var requestUri =
+                $"/api/v1/tasks?project_id={_todoistOptions.ProjectId}&limit=200" +
+                (string.IsNullOrEmpty(cursor) ? string.Empty : $"&cursor={Uri.EscapeDataString(cursor)}");
 
-        return tasks.Results;
+            var page = await httpClient.GetAsync<TodoistTasksResponse>(HttpClientName.Todoist, requestUri);
+            if (page == null)
+            {
+                throw new InvalidOperationException("No tasks returned");
+            }
+
+            if (page.Results is { Length: > 0 })
+            {
+                allTasks.AddRange(page.Results);
+            }
+
+            cursor = page.NextCursor;
+        }
+        while (!string.IsNullOrEmpty(cursor));
+
+        return allTasks;
     }
 }
